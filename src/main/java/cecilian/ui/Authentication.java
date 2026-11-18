@@ -1,9 +1,13 @@
 package cecilian.ui;
 
+import cecilian.dao.ActivityLogDAO;
+import cecilian.dao.ClearanceDAO;
 import cecilian.dao.UserDAO;
+import cecilian.model.ClearanceRequest;
 import cecilian.model.User;
 import cecilian.service.AuthService;
 
+import java.util.List;
 import java.util.Scanner;
 
 public class Authentication {
@@ -156,13 +160,15 @@ public class Authentication {
     }
 
     private void showTeacherMenu(User teacher) {
+        cecilian.dao.ClearanceDAO clearanceDAO = new cecilian.dao.ClearanceDAO();
+
         while (true) {
             System.out.println("\n==================================");
             System.out.println(" DEPARTMENT STAFF (TEACHER) DASHBOARD");
             System.out.println("==================================");
             System.out.println("Welcome, " + teacher.fullName() + "!");
-            System.out.println("1. View Department Clearance Requests");
-            System.out.println("2. Sign/Approve Clearance");
+            System.out.println("1. View Pending Clearance Requests");
+            System.out.println("2. Sign / Approve Clearance Request");
             System.out.println("3. Logout");
             System.out.print("Choose an option: ");
 
@@ -170,10 +176,10 @@ public class Authentication {
 
             switch (choice) {
                 case "1":
-                    System.out.println("\nView clearance requests feature is coming next.");
+                    viewPendingClearanceRequests(clearanceDAO);
                     break;
                 case "2":
-                    System.out.println("\nSign/approve clearance feature is coming next.");
+                    approveClearanceRequest(clearanceDAO, teacher, scanner);
                     break;
                 case "3":
                     authService.logout(teacher);
@@ -182,6 +188,78 @@ public class Authentication {
                 default:
                     System.out.println("Invalid choice. Please try again.");
             }
+        }
+    }
+
+    private void viewPendingClearanceRequests(cecilian.dao.ClearanceDAO clearanceDAO) {
+        try {
+            List<cecilian.model.ClearanceRequest> requests = clearanceDAO.getAllPendingRequests();
+            System.out.println("\n--- PENDING CLEARANCE REQUESTS ---");
+
+            if (requests.isEmpty()) {
+                System.out.println("No pending clearance requests found.");
+                return;
+            }
+
+            for (cecilian.model.ClearanceRequest req : requests) {
+                System.out.println("Request ID: " + req.requestId()
+                        + " | Student ID: " + req.studentId()
+                        + " | Semester: " + req.semester()
+                        + " | Status: " + req.status()
+                        + " | Submitted: " + req.submittedAt());
+            }
+
+        } catch (Exception e) {
+            System.out.println("Error fetching requests: " + e.getMessage());
+        }
+    }
+
+    private void approveClearanceRequest(cecilian.dao.ClearanceDAO clearanceDAO, User teacher, Scanner scanner) {
+        cecilian.dao.ActivityLogDAO activityLogDAO = new cecilian.dao.ActivityLogDAO();
+
+        try {
+            List<cecilian.model.ClearanceRequest> requests = clearanceDAO.getAllPendingRequests();
+            System.out.println("\n--- SIGN / APPROVE CLEARANCE ---");
+
+            if (requests.isEmpty()) {
+                System.out.println("No pending clearance requests to approve.");
+                return;
+            }
+
+            for (cecilian.model.ClearanceRequest req : requests) {
+                System.out.println("Request ID: " + req.requestId()
+                        + " | Student ID: " + req.studentId()
+                        + " | Semester: " + req.semester());
+            }
+
+            System.out.print("Enter the Request ID to APPROVE (0 to cancel): ");
+            String input = scanner.nextLine().trim();
+            int requestId = Integer.parseInt(input);
+
+            if (requestId == 0) {
+                System.out.println("Approval action cancelled.");
+                return;
+            }
+
+            boolean updated = clearanceDAO.updateClearanceStatus(requestId, "APPROVED");
+
+            if (updated) {
+                // LOG THE CLEARANCE APPROVAL
+                activityLogDAO.logAction(
+                        teacher.userId(),
+                        "CLEARANCE_APPROVED",
+                        "Teacher [" + teacher.userId() + "] approved clearance request ID " + requestId
+                );
+
+                System.out.println("Success: Clearance Request ID " + requestId + " has been APPROVED and logged!");
+            } else {
+                System.out.println("Approval failed. Check the Request ID and try again.");
+            }
+
+        } catch (NumberFormatException e) {
+            System.out.println("Invalid input! Please enter a valid number ID.");
+        } catch (Exception e) {
+            System.out.println("Database error during approval: " + e.getMessage());
         }
     }
 }
