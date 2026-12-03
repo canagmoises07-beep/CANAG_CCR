@@ -3,11 +3,12 @@ package cecilian.ui;
 import cecilian.dao.ActivityLogDAO;
 import cecilian.dao.ClearanceDAO;
 import cecilian.dao.UserDAO;
-import cecilian.model.ClearanceRequest;
+import cecilian.model.ClearanceVerification;
 import cecilian.model.User;
 import cecilian.service.AuthService;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 
 public class Authentication {
@@ -160,26 +161,38 @@ public class Authentication {
     }
 
     private void showTeacherMenu(User teacher) {
-        cecilian.dao.ClearanceDAO clearanceDAO = new cecilian.dao.ClearanceDAO();
+        ClearanceDAO clearanceDAO = new ClearanceDAO();
+        ActivityLogDAO activityLogDAO = new ActivityLogDAO();
+
+        String departmentLabel = "Unassigned";
+        if (teacher.departmentId() != null) {
+            try {
+                Map<Integer, String> depts = clearanceDAO.getAllDepartments();
+                departmentLabel = depts.getOrDefault(teacher.departmentId(), "Department #" + teacher.departmentId());
+            } catch (Exception ignored) {
+                departmentLabel = "Department #" + teacher.departmentId();
+            }
+        }
 
         while (true) {
-            System.out.println("\n==================================");
+            System.out.println("\n==========================================");
             System.out.println(" DEPARTMENT STAFF (TEACHER) DASHBOARD");
-            System.out.println("==================================");
+            System.out.println("==========================================");
             System.out.println("Welcome, " + teacher.fullName() + "!");
-            System.out.println("1. View Pending Clearance Requests");
-            System.out.println("2. Sign / Approve Clearance Request");
+            System.out.println("Assigned Department: " + departmentLabel);
+            System.out.println("1. View Assigned / Pending Clearance Verifications");
+            System.out.println("2. Record / Update Clearance Verification");
             System.out.println("3. Logout");
             System.out.print("Choose an option: ");
 
-            String choice = scanner.nextLine();
+            String choice = scanner.nextLine().trim();
 
             switch (choice) {
                 case "1":
-                    viewPendingClearanceRequests(clearanceDAO);
+                    viewAssignedVerifications(clearanceDAO, teacher);
                     break;
                 case "2":
-                    approveClearanceRequest(clearanceDAO, teacher, scanner);
+                    recordOrUpdateVerification(clearanceDAO, activityLogDAO, teacher);
                     break;
                 case "3":
                     authService.logout(teacher);
@@ -191,75 +204,120 @@ public class Authentication {
         }
     }
 
-    private void viewPendingClearanceRequests(cecilian.dao.ClearanceDAO clearanceDAO) {
-        try {
-            List<cecilian.model.ClearanceRequest> requests = clearanceDAO.getAllPendingRequests();
-            System.out.println("\n--- PENDING CLEARANCE REQUESTS ---");
+    private void viewAssignedVerifications(ClearanceDAO clearanceDAO, User teacher) {
+        if (teacher.departmentId() == null) {
+            System.out.println("\nNo department is assigned to your account yet. Please ask an Administrator to assign your department.");
+            return;
+        }
 
-            if (requests.isEmpty()) {
-                System.out.println("No pending clearance requests found.");
+        try {
+            List<ClearanceVerification> list =
+                    clearanceDAO.getPendingVerificationsForStaff(teacher.departmentId());
+
+            System.out.println("\n--- ASSIGNED / PENDING CLEARANCE VERIFICATIONS ---");
+            if (list.isEmpty()) {
+                System.out.println("No pending verifications found for your department.");
                 return;
             }
 
-            for (cecilian.model.ClearanceRequest req : requests) {
-                System.out.println("Request ID: " + req.requestId()
-                        + " | Student ID: " + req.studentId()
-                        + " | Semester: " + req.semester()
-                        + " | Status: " + req.status()
-                        + " | Submitted: " + req.submittedAt());
+            for (ClearanceVerification v : list) {
+                System.out.println("Verification ID: " + v.verificationId()
+                        + " | Clearance ID: " + v.clearanceId()
+                        + " | Dept: " + v.departmentName()
+                        + " | Status: " + v.verificationStatus()
+                        + " | Remarks: " + (v.remarks() == null ? "-" : v.remarks()));
             }
-
         } catch (Exception e) {
-            System.out.println("Error fetching requests: " + e.getMessage());
+            System.out.println("Error loading verifications: " + e.getMessage());
         }
     }
 
-    private void approveClearanceRequest(cecilian.dao.ClearanceDAO clearanceDAO, User teacher, Scanner scanner) {
-        cecilian.dao.ActivityLogDAO activityLogDAO = new cecilian.dao.ActivityLogDAO();
+    private void recordOrUpdateVerification(
+            ClearanceDAO clearanceDAO,
+            ActivityLogDAO activityLogDAO,
+            User teacher) {
+
+        if (teacher.departmentId() == null) {
+            System.out.println("\nAccess denied: Your account has no assigned department yet.");
+            return;
+        }
 
         try {
-            List<cecilian.model.ClearanceRequest> requests = clearanceDAO.getAllPendingRequests();
-            System.out.println("\n--- SIGN / APPROVE CLEARANCE ---");
+            List<ClearanceVerification> list =
+                    clearanceDAO.getPendingVerificationsForStaff(teacher.departmentId());
 
-            if (requests.isEmpty()) {
-                System.out.println("No pending clearance requests to approve.");
+            System.out.println("\n--- RECORD / UPDATE CLEARANCE VERIFICATION ---");
+            if (list.isEmpty()) {
+                System.out.println("No pending verifications to process for your department.");
                 return;
             }
 
-            for (cecilian.model.ClearanceRequest req : requests) {
-                System.out.println("Request ID: " + req.requestId()
-                        + " | Student ID: " + req.studentId()
-                        + " | Semester: " + req.semester());
+            for (ClearanceVerification v : list) {
+                System.out.println("Verification ID: " + v.verificationId()
+                        + " | Clearance ID: " + v.clearanceId()
+                        + " | Dept: " + v.departmentName()
+                        + " | Status: " + v.verificationStatus());
             }
 
-            System.out.print("Enter the Request ID to APPROVE (0 to cancel): ");
-            String input = scanner.nextLine().trim();
-            int requestId = Integer.parseInt(input);
-
-            if (requestId == 0) {
-                System.out.println("Approval action cancelled.");
+            System.out.print("Enter Verification ID to update (0 to cancel): ");
+            int verificationId = Integer.parseInt(scanner.nextLine().trim());
+            if (verificationId == 0) {
+                System.out.println("Action cancelled.");
                 return;
             }
 
-            boolean updated = clearanceDAO.updateClearanceStatus(requestId, "APPROVED");
+            boolean validTarget = list.stream().anyMatch(v -> v.verificationId() == verificationId);
+            if (!validTarget) {
+                System.out.println("Verification ID not found in your department's pending list.");
+                return;
+            }
+
+            System.out.println("Select verification status:");
+            System.out.println("1. VERIFIED");
+            System.out.println("2. REVISION REQUIRED");
+            System.out.println("3. REJECTED");
+            System.out.print("Choice: ");
+            String statusChoice = scanner.nextLine().trim();
+
+            String newStatus = switch (statusChoice) {
+                case "1" -> "VERIFIED";
+                case "2" -> "REVISION REQUIRED";
+                case "3" -> "REJECTED";
+                default -> null;
+            };
+
+            if (newStatus == null) {
+                System.out.println("Invalid status choice.");
+                return;
+            }
+
+            System.out.print("Enter remarks (optional, press Enter to skip): ");
+            String remarks = scanner.nextLine();
+
+            boolean updated = clearanceDAO.recordOrUpdateVerification(
+                    verificationId,
+                    teacher.userId(),
+                    teacher.departmentId(),
+                    newStatus,
+                    remarks
+            );
 
             if (updated) {
-                // LOG THE CLEARANCE APPROVAL
                 activityLogDAO.logAction(
                         teacher.userId(),
-                        "CLEARANCE_APPROVED",
-                        "Teacher [" + teacher.userId() + "] approved clearance request ID " + requestId
+                        "CLEARANCE_VERIFICATION_UPDATED",
+                        "Staff [" + teacher.userId() + "] (Dept ID: " + teacher.departmentId()
+                                + ") set verification #" + verificationId + " to " + newStatus
                 );
-
-                System.out.println("Success: Clearance Request ID " + requestId + " has been APPROVED and logged!");
+                System.out.println("Verification #" + verificationId + " updated to " + newStatus + " and logged!");
             } else {
-                System.out.println("Approval failed. Check the Request ID and try again.");
+                System.out.println("Failed to update verification. Check department assignment.");
             }
 
         } catch (NumberFormatException e) {
-            System.out.println("Invalid input! Please enter a valid number ID.");
+            System.out.println("Please enter a valid numeric ID.");
         } catch (Exception e) {
-            System.out.println("Database error during approval: " + e.getMessage());
+            System.out.println("Database error updating verification: " + e.getMessage());
         }
     }
 }

@@ -8,6 +8,7 @@ import cecilian.service.AuthService;
 
 import java.util.List;
 import java.util.Scanner;
+import java.util.Map;
 
 public class AdminMenu {
 
@@ -32,7 +33,8 @@ public class AdminMenu {
             System.out.println("3. Approve User Account");
             System.out.println("4. Update User Role & Status");
             System.out.println("5. View System Audit Logs");
-            System.out.println("6. Logout");
+            System.out.println("6. Assign Department");
+            System.out.println("7. Logout");
             System.out.print("Choose an option: ");
 
             String choice = scanner.nextLine();
@@ -68,8 +70,12 @@ public class AdminMenu {
                 case "5":
                     showAuditLogMenu(admin, scanner);
                     break;
-
+// Inside showMenu switch:
                 case "6":
+                    assignDepartmentToStaff(admin, userDAO, scanner);
+                    break;
+
+                case "7":
                     authService.logout(admin);
                     System.out.println("You have been logged out.");
                     return;
@@ -424,11 +430,10 @@ public class AdminMenu {
                     );
 
                     if (userId <= 0) {
-                        System.out.println(
-                                "Please enter a valid User ID."
-                        );
+                        System.out.println("Invalid User ID. Please enter a positive number.");
                         break;
                     }
+
 
                     viewUserActivityLogs(
                             activityLogDAO,
@@ -763,6 +768,65 @@ public class AdminMenu {
             System.out.println(
                     "Invalid status! Please enter APPROVED or PENDING."
             );
+        }
+    }
+    private static void assignDepartmentToStaff(User admin, UserDAO userDAO, Scanner scanner) {
+        cecilian.dao.ClearanceDAO clearanceDAO = new cecilian.dao.ClearanceDAO();
+        ActivityLogDAO activityLogDAO = new ActivityLogDAO();
+
+        try {
+            List<User> users = userDAO.getAllUsers();
+            Map<Integer, String> departments = clearanceDAO.getAllDepartments();
+
+            System.out.println("\n--- ASSIGN DEPARTMENT TO STAFF / USER ---");
+            if (users.isEmpty()) {
+                System.out.println("No users found.");
+                return;
+            }
+            printUserTable(users);
+
+            int targetUserId = readIntInput("Enter User ID to assign department (0 to cancel): ", scanner);
+            if (targetUserId == 0) {
+                System.out.println("Action cancelled.");
+                return;
+            }
+
+            boolean userExists = users.stream().anyMatch(u -> u.userId() == targetUserId);
+            if (!userExists) {
+                System.out.println("User ID not found.");
+                return;
+            }
+
+            System.out.println("\nAvailable Departments:");
+            for (Map.Entry<Integer, String> entry : departments.entrySet()) {
+                System.out.println("  " + entry.getKey() + ". " + entry.getValue());
+            }
+
+            int deptId = readIntInput("Enter Department ID (0 to cancel): ", scanner);
+            if (deptId == 0) {
+                System.out.println("Action cancelled.");
+                return;
+            }
+
+            if (!departments.containsKey(deptId)) {
+                System.out.println("Invalid Department ID.");
+                return;
+            }
+
+            boolean assigned = clearanceDAO.assignDepartmentToUser(targetUserId, deptId);
+            if (assigned) {
+                activityLogDAO.logAction(
+                        admin.userId(),
+                        "DEPARTMENT_ASSIGNED",
+                        "Admin [" + admin.userId() + "] assigned Department #" + deptId
+                                + " (" + departments.get(deptId) + ") to User ID " + targetUserId
+                );
+                System.out.println("Assigned " + departments.get(deptId) + " to User ID " + targetUserId + ".");
+            } else {
+                System.out.println("Failed to assign department.");
+            }
+        } catch (Exception e) {
+            System.out.println("Error assigning department: " + e.getMessage());
         }
     }
 }

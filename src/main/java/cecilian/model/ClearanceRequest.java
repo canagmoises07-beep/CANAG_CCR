@@ -1,9 +1,9 @@
 package cecilian.model;
 
 public record ClearanceRequest(
-        int requestId,
+        int clearanceId,
         int studentId,
-        String semester,
-        String status,
-        String submittedAt
+        String requestDate,
+        String overallStatus,
+        String completionDate
 ) {}

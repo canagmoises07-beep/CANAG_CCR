@@ -45,42 +45,54 @@ public class DatabaseInitializer {
                 )
                 """;
 
-        // --- NEW CLEARANCE TABLES ---
+        // TABLE 2: DEPARTMENTS_TBL
         String departmentsTable = """
                 CREATE TABLE IF NOT EXISTS DEPARTMENTS_TBL (
                     department_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    department_name TEXT NOT NULL UNIQUE
+                    department_name TEXT NOT NULL UNIQUE,
+                    description TEXT,
+                    status TEXT NOT NULL DEFAULT 'ACTIVE'
                 )
                 """;
 
+        // TABLE 3: CLEARANCE_REQUESTS
         String clearanceRequestsTable = """
                 CREATE TABLE IF NOT EXISTS CLEARANCE_REQUESTS (
-                    request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    clearance_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     student_id INTEGER NOT NULL,
-                    semester TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'PENDING',
-                    submitted_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    request_date TEXT DEFAULT CURRENT_TIMESTAMP,
+                    overall_status TEXT NOT NULL DEFAULT 'PENDING',
+                    completion_date TEXT,
                     FOREIGN KEY (student_id) REFERENCES USERS_TBL(user_id)
                 )
                 """;
 
+        // TABLE 4: CLEARANCE_VERIFICATIONS
         String clearanceVerificationsTable = """
                 CREATE TABLE IF NOT EXISTS CLEARANCE_VERIFICATIONS (
                     verification_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    request_id INTEGER NOT NULL,
+                    clearance_id INTEGER NOT NULL,
                     department_id INTEGER NOT NULL,
-                    teacher_id INTEGER,
-                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    staff_id INTEGER,
+                    verification_status TEXT NOT NULL DEFAULT 'PENDING',
                     remarks TEXT,
-                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                    FOREIGN KEY (request_id) REFERENCES CLEARANCE_REQUESTS(request_id),
+                    verification_date TEXT,
+                    FOREIGN KEY (clearance_id) REFERENCES CLEARANCE_REQUESTS(clearance_id),
                     FOREIGN KEY (department_id) REFERENCES DEPARTMENTS_TBL(department_id),
-                    FOREIGN KEY (teacher_id) REFERENCES USERS_TBL(user_id)
+                    FOREIGN KEY (staff_id) REFERENCES USERS_TBL(user_id)
                 )
                 """;
 
-        try (Connection connection =
-                     DatabaseConnection.getConnection();
+        String seedDepartments = """
+                INSERT OR IGNORE INTO DEPARTMENTS_TBL (department_name, description, status) VALUES
+                    ('Library', 'Book returns and library obligation check', 'ACTIVE'),
+                    ('Registrar', 'Academic records and enrollment clearance', 'ACTIVE'),
+                    ('Accounting / Finance', 'Account balance and clearance validation', 'ACTIVE'),
+                    ('Dean''s Office', 'College/program clearance sign-off', 'ACTIVE'),
+                    ('Student Affairs', 'Student conduct and organization clearance', 'ACTIVE')
+                """;
+
+        try (Connection connection = DatabaseConnection.getConnection();
              Statement statement = connection.createStatement()) {
 
             statement.execute(usersTable);
@@ -89,15 +101,13 @@ public class DatabaseInitializer {
             statement.execute(departmentsTable);
             statement.execute(clearanceRequestsTable);
             statement.execute(clearanceVerificationsTable);
+            statement.execute(seedDepartments);
 
             System.out.println("SQLite database connected!");
             System.out.println("Database tables and clearance modules initialized.");
 
         } catch (SQLException e) {
-            System.out.println(
-                    "Database error during initialization: "
-                            + e.getMessage()
-            );
+            System.out.println("Database error during initialization: " + e.getMessage());
         }
     }
 }
